@@ -1,0 +1,6 @@
+{
+  "name": "Hardware Quest - ระบบเรียนรู้และทบทวนฮาร์ดแวร์",
+  "description": "เว็บแอพพลิเคชั่นการเรียนรู้และทบทวนตอบคำถามเรื่องอุปกรณ์ฮาร์ดแวร์คอมพิวเตอร์แบบ Gamification บันทึกข้อมูลผ่าน Google Sheet และ LINE Login",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
