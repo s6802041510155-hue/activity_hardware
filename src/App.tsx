@@ -61,15 +61,50 @@ export default function App() {
     return null;
   });
 
+  // Helper to load user-specific stats
+  const getUserStats = (userId?: string): UserStats => {
+    if (!userId) return INITIAL_STATS;
+    try {
+      const saved = localStorage.getItem(`hw_stats_${userId}`);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // fallback
+    }
+    return INITIAL_STATS;
+  };
+
+  // Helper to load user-specific badges
+  const getUserBadges = (userId?: string): Badge[] => {
+    if (!userId) return INITIAL_BADGES.map((b) => ({ ...b, isUnlocked: false, unlockedAt: undefined }));
+    try {
+      const saved = localStorage.getItem(`hw_badges_${userId}`);
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // fallback
+    }
+    return INITIAL_BADGES.map((b) => ({ ...b, isUnlocked: false, unlockedAt: undefined }));
+  };
+
   const [stats, setStats] = useState<UserStats>(() => {
-    const saved = localStorage.getItem('hw_user_stats');
-    return saved ? JSON.parse(saved) : INITIAL_STATS;
+    try {
+      const savedUser = localStorage.getItem('hw_line_user');
+      if (savedUser) {
+        const u = JSON.parse(savedUser);
+        return getUserStats(u?.userId);
+      }
+    } catch {}
+    return INITIAL_STATS;
   });
 
   const [badges, setBadges] = useState<Badge[]>(() => {
-    const saved = localStorage.getItem('hw_badges');
-    if (saved) return JSON.parse(saved);
-    return INITIAL_BADGES;
+    try {
+      const savedUser = localStorage.getItem('hw_line_user');
+      if (savedUser) {
+        const u = JSON.parse(savedUser);
+        return getUserBadges(u?.userId);
+      }
+    } catch {}
+    return INITIAL_BADGES.map((b) => ({ ...b, isUnlocked: false, unlockedAt: undefined }));
   });
 
   // 2. Navigation Tab state
@@ -87,18 +122,38 @@ export default function App() {
     message: 'พร้อมเชื่อมต่อ Google Apps Script',
   });
 
-  // Persist state to localStorage
+  // Persist state to localStorage per user
   useEffect(() => {
     localStorage.setItem('hw_line_user', JSON.stringify(user));
-  }, [user]);
+    if (user?.userId) {
+      localStorage.setItem(`hw_stats_${user.userId}`, JSON.stringify(stats));
+      localStorage.setItem(`hw_badges_${user.userId}`, JSON.stringify(badges));
 
-  useEffect(() => {
-    localStorage.setItem('hw_user_stats', JSON.stringify(stats));
-  }, [stats]);
-
-  useEffect(() => {
-    localStorage.setItem('hw_badges', JSON.stringify(badges));
-  }, [badges]);
+      // Also register into students list for real leaderboard calculation
+      try {
+        const rawList = localStorage.getItem('hw_registered_students');
+        const students: any[] = rawList ? JSON.parse(rawList) : [];
+        const index = students.findIndex((s) => s.userId === user.userId);
+        const studentObj = {
+          userId: user.userId,
+          displayName: user.displayName,
+          pictureUrl: user.pictureUrl,
+          level: stats.level,
+          totalXP: stats.totalXP,
+          badgesCount: stats.unlockedBadges.length,
+          lastActive: 'เพิ่งใช้งาน',
+        };
+        if (index >= 0) {
+          students[index] = studentObj;
+        } else {
+          students.push(studentObj);
+        }
+        localStorage.setItem('hw_registered_students', JSON.stringify(students));
+      } catch (err) {
+        console.warn('Leaderboard save error:', err);
+      }
+    }
+  }, [user, stats, badges]);
 
   // Check LIFF login on startup
   useEffect(() => {
@@ -107,6 +162,8 @@ export default function App() {
         const res = await initLiff();
         if (res.success && res.user && !user) {
           setUser(res.user);
+          setStats(getUserStats(res.user.userId));
+          setBadges(getUserBadges(res.user.userId));
         }
       } catch (err) {
         console.warn('Auto LIFF init error:', err);
@@ -168,9 +225,22 @@ export default function App() {
     soundEngine.play(type);
   };
 
-  // Switch User Profile
-  const handleSelectUser = async (newUser: LineUserProfile) => {
+  // Switch User Profile / Login / Logout
+  const handleSelectUser = async (newUser: LineUserProfile | null) => {
+    if (!newUser) {
+      setUser(null);
+      setStats(INITIAL_STATS);
+      setBadges(INITIAL_BADGES.map((b) => ({ ...b, isUnlocked: false, unlockedAt: undefined })));
+      localStorage.removeItem('hw_line_user');
+      return;
+    }
+
+    const loadedStats = getUserStats(newUser.userId);
+    const loadedBadges = getUserBadges(newUser.userId);
+
     setUser(newUser);
+    setStats(loadedStats);
+    setBadges(loadedBadges);
     soundEngine.play('success');
 
     // Auto-sync with Google Apps Script
@@ -179,9 +249,9 @@ export default function App() {
       userId: newUser.userId,
       displayName: newUser.displayName,
       pictureUrl: newUser.pictureUrl,
-      totalXP: stats.totalXP,
-      level: stats.level,
-      badgesCount: stats.unlockedBadges.length,
+      totalXP: loadedStats.totalXP,
+      level: loadedStats.level,
+      badgesCount: loadedBadges.filter((b) => b.isUnlocked).length,
     });
   };
 
